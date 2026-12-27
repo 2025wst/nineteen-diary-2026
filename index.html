@@ -865,29 +865,28 @@ const originalLetter=["二十岁的我，|见字如面。","头发后来|染了�
 const escapeText=v=>String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 const key='shiji.2026.19.v1',vKey=key+'.expanded';
 let at='cover',n=0,part=0,busy=false,ctx,resetTimer,persist=true,typing=0,finalDelay=0,session=0,finishText=null;
-const data={read:[],sound:true,calm:matchMedia('(prefers-reduced-motion: reduce)').matches,letter:'',fav:null};
+const data={sound:true,calm:matchMedia('(prefers-reduced-motion: reduce)').matches,letter:'',fav:null};
 const valid=x=>Number.isInteger(x)&&x>=0&&x<9;
 try{
  const prev=JSON.parse(localStorage.getItem(vKey)),old=prev||JSON.parse(localStorage.getItem(key));
  if(old){
  data.calm=!!old.calm;data.sound=!!old.sound;
  if(typeof old.letter==='string'&&(prev||!old.letter.startsWith('还记得学院旁边那片晚霞吗？现在碰上好看的云')))data.letter=old.letter.slice(0,460);
- if(prev){data.bookmark=prev.bookmark;data.read=[...new Set((old.read||[]).filter(valid))];if(valid(old.fav))data.fav=old.fav}
  }
 }catch{persist=false}
-// One trip through the book has 27 leaves. Collected stickers last beyond that trip.
+// The trail, stickers and favorite belong to this reading only.
 const leafCount=27;
-function readingTrail(saved){
+function readingTrail(){
  const legal=i=>Number.isInteger(i)&&i>=0&&i<leafCount;
- const viewed=new Set(Array.isArray(saved?.viewed)?saved.viewed.filter(legal):[]);
- let trail=Array.isArray(saved?.trail)?saved.trail.filter(i=>viewed.has(i)).slice(-108):[];
- let cursor=Number.isInteger(saved?.cursor)&&saved.cursor>=0&&saved.cursor<trail.length?saved.cursor:trail.length-1;
+ const viewed=new Set();
+ let trail=[],cursor=-1;
+ function reset(){viewed.clear();trail=[];cursor=-1}
  function complete(i){return [0,1,2].every(b=>viewed.has(i*3+b))}
  function finished(){return viewed.size===leafCount}
  function count(){return pages.filter((_,i)=>complete(i)).length}
  function visit(leaf,move='pick'){
   if(!legal(leaf))return;
-  if(move==='restart'){viewed.clear();trail=[];cursor=-1}
+  if(move==='restart')reset();
   if(move==='back'&&trail[cursor-1]===leaf)cursor--;
   else if(move==='forward'&&trail[cursor+1]===leaf)cursor++;
   else if(trail[cursor]!==leaf){
@@ -896,6 +895,7 @@ function readingTrail(saved){
   viewed.add(leaf)
  }
  function following(){
+  if(cursor<0)return 0;
   if(cursor+1<trail.length)return trail[cursor+1];
   if(finished())return leafCount;
   const leaf=trail[cursor]??0,start=Math.floor(leaf/3);
@@ -909,23 +909,18 @@ function readingTrail(saved){
   }
   return leafCount
  }
- return {visit,complete,finished,count,following,
-  current:()=>trail[cursor],previous:()=>trail[cursor-1],
-  snapshot:()=>({viewed:[...viewed],trail:trail.slice(),cursor})}
+ return {reset,visit,complete,finished,count,following,
+  current:()=>trail[cursor],previous:()=>trail[cursor-1]}
 }
-const journey=readingTrail(data.bookmark);
+const journey=readingTrail();
 let reviewing=false;
 const nextLeaf=()=>reviewing&&valid(n)&&part<2?n*3+part+1:journey.following();
 function save(keep=''){
- data.bookmark=journey.snapshot();
  try{
- const old=JSON.parse(localStorage.getItem(vKey));
- if(old&&Array.isArray(old.read)){
- data.read=[...new Set([...data.read,...old.read.filter(valid)])];
- if(keep!=='letter'&&typeof old.letter==='string')data.letter=old.letter.slice(0,460);
- if(keep!=='fav'&&valid(old.fav))data.fav=old.fav
- }
- localStorage.setItem(vKey,JSON.stringify(data));persist=true
+  const old=JSON.parse(localStorage.getItem(vKey));
+  if(keep!=='letter'&&typeof old?.letter==='string')data.letter=old.letter.slice(0,460);
+  const {letter,calm,sound}=data;
+  localStorage.setItem(vKey,JSON.stringify({letter,calm,sound}));persist=true
  }catch{persist=false}
 }
 function sfx(kind='turn'){
@@ -1733,6 +1728,7 @@ function draw(g,k,beat,t){
   }else if(k===4){audienceLight(g,98,63,37+15*sin(3*t))}
   else if(k===5){
    const {pulse,sweep}=finger19(t);
+   // trans() saves the current opacity. Only fade the two ripples, never the next frame.
    if(pulse>.035){trans(202,266,0);g.globalAlpha=pulse*.81;
     for(let j=1;j<3;j++)path('M'+(7+j*5)+' -11q'+(10+4*Math.abs(sweep))+' 12 0 24',null,'#fff6c9',2);pop()}
   }else if(k===8){
@@ -2163,11 +2159,10 @@ function paintRoom(){
  $('#hint').innerHTML=(journey.finished()?'<button class="lozenge green" data-open="9">'+ico('envelope')+'给二十岁的我</button>':'<button class="lozenge" data-resume="1">'+ico('book')+(resume?'接着读':'从第一篇读起')+'</button>')+'<button class="lozenge" data-gallery="1">'+ico('album')+'九格原画</button>';
 }
 function swap(where,i=0,b=0,explicit=false,move='pick'){
+ if(where==='cover'){journey.reset();reviewing=false;data.fav=null}
  if(where==='story'&&valid(i)){
   if(move==='review')reviewing=true;else if(move==='restart')reviewing=false;
   journey.visit(i*3+b,move);
-  if(journey.complete(i)&&!data.read.includes(i))data.read.push(i);
-  save()
  }
  if(where!=='story')pauseReading();
  if(at==='roll'){rollState?.stop();rollState=null;$('#stack').replaceChildren()}
@@ -2203,9 +2198,10 @@ async function turn(where,i=0,b=0,back=false,explicit=false,move='pick'){
   }finally{lid.hidden=at!=='cover';lid.inert=false;lid.removeAttribute('aria-hidden');game.classList.remove('opening')}
   return
  }
- const f=$('#flip'),short=at==='story'&&where==='story'&&i===n;
+ const beforeFlip=session,f=$('#flip'),short=at==='story'&&where==='story'&&i===n;
  if(!data.calm)f.className='on'+(back?' rev':'')+(short?' fast':'');
  await nap(short?180:297);
+ if(session!==beforeFlip)return;
  try{swap(where,i,b,explicit,move)}finally{await nap(short?190:330);f.className='';busy=false}
 }
 function showPage(){
@@ -2222,7 +2218,7 @@ function showPage(){
   if(playing)scheduleReading()
  };
  if(last)$('#write').onclick=editLetter;
- else $('#heart').onclick=()=>{data.fav=data.fav===n?null:n;save('fav');sfx('tap');const btn=$('#heart');btn.setAttribute('aria-pressed',String(data.fav===n));btn.innerHTML=data.fav===n?'<i>♥</i>最想重温的这一幕':'<i>♡</i>选为最想重温的一幕';notify(data.fav===n?'这一页，留到年末再看':'已取消标记')};
+ else $('#heart').onclick=()=>{data.fav=data.fav===n?null:n;sfx('tap');const btn=$('#heart');btn.setAttribute('aria-pressed',String(data.fav===n));btn.innerHTML=data.fav===n?'<i>♥</i>最想重温的这一幕':'<i>♡</i>选为最想重温的一幕';notify(data.fav===n?'这一页，留到年末再看':'已取消标记')};
  const here=n*3+part,forward=nextLeaf(),prior=last?journey.current():journey.previous();
  const target=Math.floor(forward/3);
  $('#prev').textContent=prior===undefined?'回房间':Math.floor(prior/3)===n?'上一页':'上一幕';
@@ -2271,7 +2267,7 @@ function editLetter(){
 function collection(){
  if(busy)return;sfx('tap');
  const done=journey.finished();
- const cards=pages.map((p,k)=>'<button data-open="'+k+'" class="mem '+(!data.read.includes(k)?'unseen':'')+'">'+item(k)+p.obj+(journey.complete(k)?ico('check'):'')+'</button>').join('');
+ const cards=pages.map((p,k)=>'<button data-open="'+k+'" class="mem '+(!journey.complete(k)?'unseen':'')+'">'+item(k)+p.obj+(journey.complete(k)?ico('check'):'')+'</button>').join('');
  const note=done?'九幕都读完了。点一枚贴纸，就能回到那一幕。':'可以从任意一幕读起。翻完动画、原画和留念，贴纸上就会打勾。九幕读完，信和岁末手记就会打开。';
  const action=done?'<button class="lozenge wide green" data-open="9">'+ico('envelope')+'给二十岁的我</button>':'<button class="lozenge wide green" data-resume="1">'+ico('book')+(journey.current()===undefined?'从第一篇读起':'接着读')+'</button>';
  sheet('贴纸册 · '+journey.count()+' / 9','<div class="album">'+cards+'</div><p>'+note+'</p>'+action+'<div class="links"><button data-gallery="1">原画册</button>'+(done?'<button data-end="1">年终总结</button>':'')+'</div>')
@@ -2290,7 +2286,7 @@ function zoom(i){
 function download(blob,name){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)}
 function settings(){
  if(busy)return;sfx('tap');
- sheet('手账设置',['全部声音','减少动画'].map((x,k)=>'<button role="switch" aria-checked="'+(k?data.calm:data.sound)+'" data-set="'+(k?'calm':'sound')+'" class="srow">'+x+'<span class="switch"></span></button>').join('')+mixPanel+'<p>从喜欢的一幕开始，左右滑动翻页。也可以点“自动翻页”，书会接着读完前面漏下的故事。</p><p>轻点动画可以重播，<span style=white-space:nowrap>轻点原画可以放大。</span></p><p>故事据回忆改写。插画和部分对白为创作，尤克里里用的是实录。贴纸、偏爱和信留在本机。</p><button data-gallery="1" class="lozenge wide">'+ico('album')+'查看十二张原画</button><button class="lozenge green wide" id="download">'+ico('book')+'下载离线版原书</button>');
+ sheet('手账设置',['全部声音','减少动画'].map((x,k)=>'<button role="switch" aria-checked="'+(k?data.calm:data.sound)+'" data-set="'+(k?'calm':'sound')+'" class="srow">'+x+'<span class="switch"></span></button>').join('')+mixPanel+'<p>从喜欢的一幕开始，左右滑动翻页。也可以点“自动翻页”，书会接着读完前面漏下的故事。</p><p>轻点动画可以重播，<span style=white-space:nowrap>轻点原画可以放大。</span></p><p>故事据回忆改写。插画和部分对白为创作，尤克里里用的是实录。</p><p>合上手账或重新打开网页，会从头读起。写好的信和设置会留在本机。</p><button data-gallery="1" class="lozenge wide">'+ico('album')+'查看十二张原画</button><button class="lozenge green wide" id="download">'+ico('book')+'下载离线版原书</button>');
  setupMix();
  $('#download').onclick=saveOffline
 }
@@ -2445,7 +2441,13 @@ document.addEventListener('visibilitychange',()=>{
 });
 window.addEventListener('pagehide',()=>stopBacking(0));
 window.addEventListener('pageshow',event=>{
- if(event.persisted){backing.volume=initialMusicVolume;renderMix()}
+ if(event.persisted){
+  // A history restore can bring back an entire completed book without a page load.
+  if(modal.open)modal.close();
+  busy=false;touch=null;$('#flip').className='';game.classList.remove('opening');
+  $('#cover').inert=false;$('#cover').removeAttribute('aria-hidden');
+  backing.volume=initialMusicVolume;music('');swap('cover');renderMix()
+ }
  mixBacking()
 });
 swap('cover');
