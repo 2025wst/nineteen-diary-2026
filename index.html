@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#ffefce">
 <meta name="description" content="翻开绿色的手账，和十九岁的我再见一面。">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%2396ad64' stroke='%23763f2d' stroke-width='2' d='M4 3H28V28H4z'/%3E%3Cpath fill='%23fff0c9' d='M7 8H25V15H7z'/%3E%3C/svg%3E">
-<meta name="description-version" content="diary-art-3">
+<meta name="description-version" content="diary-sound-4">
 <link rel="preload" href="./cover.webp" as="image" fetchpriority="high">
 <style>#openingNote{position:fixed;inset:0;display:grid;place-items:center;background:var(--page,#fff8df);color:var(--rust,#99512f);font:18px/1.8 var(--hand,serif);text-align:center;pointer-events:none}
 #openingNote span:before{content:'';display:block;width:26px;height:32px;margin:0 auto 12px;border-radius:4px 7px 7px 4px;background:linear-gradient(90deg,#73854c 18%,#bec98d 19% 24%,#97a966 25%);box-shadow:0 2px #fff6db,0 3px #786046;animation:bookload .85s ease-in-out infinite alternate}@keyframes bookload{to{transform:translateY(-4px) rotate(-8deg)}}
@@ -879,7 +879,7 @@ const valid=x=>Number.isInteger(x)&&x>=0&&x<9;
 try{
  const prev=JSON.parse(localStorage.getItem(vKey)),old=prev||JSON.parse(localStorage.getItem(key));
  if(old){
- data.calm=!!old.calm;data.sound=!!old.sound;
+ data.calm=!!old.calm;data.sound=old.sound!==false;
  if(typeof old.letter==='string'&&(prev||!old.letter.startsWith('还记得学院旁边那片晚霞吗？现在碰上好看的云')))data.letter=old.letter.slice(0,460);
  }
 }catch{persist=false}
@@ -1815,12 +1815,26 @@ const initialMusicVolume=90;
 const backing={song:originalTrack,active:null,volume:initialMusicVolume,id:0,notice:'',loading:false};
 const pianoVoice={node:null,gain:null,pauseTimer:0};
 let recovery=0,attempts=0,blocked=false;
+let coverMusic=true,volumeTick=0;
+function nativeLevel(target,seconds){
+ clearInterval(volumeTick);
+ const from=piano.volume, start=performance.now();
+ if(!seconds||Math.abs(target-from)<.001){piano.volume=target;return}
+ volumeTick=setInterval(()=>{
+  const portion=Math.min(1,(performance.now()-start)/(seconds*1000));
+  piano.volume=from+(target-from)*portion;
+  if(portion>=1)clearInterval(volumeTick)
+ },30)
+}
+let nativeGain=false;
+try{piano.volume=.9;nativeGain=Math.abs(piano.volume-.9)<.001;if(!nativeGain)piano.volume=1}catch{}
+
 function wantsPiano(){
  return backing.song===originalTrack&&data.sound&&backing.volume>0&&!document.hidden&&
-  (at!=='cover'||(modal.open&&$('#mixPane')))
+  (coverMusic||at!=='cover'||(modal.open&&$('#mixPane')))
 }
 function audioHint(){
- if(blocked||!wantsPiano())return;
+ if(blocked||!wantsPiano()||!piano.paused)return;
  blocked=true;backing.notice='轻点页面，继续听钢琴曲';renderMix();notify(backing.notice)
 }
 function recoverSong(){
@@ -1831,12 +1845,12 @@ function recoverSong(){
   recovery=0;
   if(!wantsPiano()||piano.currentTime!==pos)return;
   attempts++;
-  if(piano.error||piano.readyState<2){
+  if(piano.error||piano.networkState===3){
    piano.load();
    if(pos>0)try{piano.currentTime=pos}catch{}
   }
   mixBacking(.36)
- },attempts?5400:2900)
+ },piano.error?1500:8500)
 }
 piano.addEventListener('playing',()=>{
  clearTimeout(recovery);recovery=attempts=0;
@@ -1844,21 +1858,23 @@ piano.addEventListener('playing',()=>{
 });
 for(const event of ['error','stalled','waiting'])piano.addEventListener(event,recoverSong);
 window.addEventListener('online',()=>{if(wantsPiano()){attempts=0;if(piano.error)piano.load();mixBacking(.36)}});
-document.addEventListener('click',e=>{
- if(!wantsPiano()||e.target.closest('#sound,[data-set],#mixPicker'))return;
- if(ctx&&ctx.state!=='running')audioEngine();
+function unlockPiano(e){
+ if(!wantsPiano()||e.target.closest?.('#sound,[data-set],#mixPicker'))return;
+ if(ctx&&ctx.state!=='running')try{audioEngine()}catch{}
  if(blocked||piano.error||piano.paused){
   if(piano.error){attempts=0;piano.load()}
   mixBacking(.36)
  }
-},true);
+}
+for(const name of ['touchend','click','keydown','WeixinJSBridgeReady'])document.addEventListener(name,unlockPiano,{capture:true,passive:true});
 
 function stopPiano(seconds){
  clearTimeout(recovery);recovery=0;
  clearTimeout(pianoVoice.pauseTimer);
  if(piano.paused)return;
- if(seconds&&pianoVoice.gain){
-  fadeTo(pianoVoice,0,seconds);
+ clearInterval(volumeTick);
+ if(seconds&&(nativeGain||pianoVoice.gain)){
+  if(nativeGain)nativeLevel(0,seconds);else fadeTo(pianoVoice,0,seconds);
   pianoVoice.pauseTimer=setTimeout(()=>piano.pause(),seconds*1000+12)
  }else piano.pause()
 }
@@ -1870,6 +1886,8 @@ function playPiano(speed){
  const target=(backing.volume/100)*mood*(solo ? .012 : 1);
  const fresh=piano.paused;
  try{
+  if(nativeGain)nativeLevel(target,fresh?0:(speed??(solo?.26:.92)));
+  else {
   const audio=audioEngine();
   if(!pianoVoice.gain){
    const g=audio.createGain();g.gain.value=0;
@@ -1878,11 +1896,12 @@ function playPiano(speed){
    pianoVoice.gain=g;pianoVoice.node=node
   }
   fadeTo(pianoVoice,target,speed??(solo?.26:(fresh||!piano.currentTime)?.38:.92))
- }catch{piano.volume=target}
+  }
+ }catch{try{piano.volume=target}catch{}}
  if(fresh){
   const failed=e=>{
    if(e.name==='AbortError')return;
-   if(e.name==='NotAllowedError')setTimeout(audioHint,0);else setTimeout(recoverSong,0)
+   if(e.name==='NotAllowedError'){if(at!=='cover')setTimeout(audioHint,0)}else setTimeout(recoverSong,0)
   };
   try{const started=piano.play();if(started)started.catch(failed)}catch(e){failed(e)}
  }
@@ -1966,7 +1985,7 @@ function stopBacking(seconds=0){
 }
 function mixBacking(speed,opening=false){
  const s=backing.song,preview=modal.open&&$('#mixPane');
- if(!s||!data.sound||document.hidden||(!opening&&!preview&&at==='cover')||backing.volume===0){
+ if(!s||!data.sound||document.hidden||(!opening&&!preview&&!coverMusic&&at==='cover')||backing.volume===0){
   stopBacking(document.hidden ? 0 : (!data.sound||!backing.volume) ? .055 : .85);return
  }
  if(s===originalTrack)return playPiano(speed);
@@ -2269,6 +2288,7 @@ async function turn(where,i=0,b=0,back=false,explicit=false,move='pick'){
   const step=journey.following();
   return jump(step,'forward')
  }
+ if(where==='cover')coverMusic=false;
  clearInterval(pageTimer);
  busy=true;if(modal.open)modal.close();clearTimeout(typing);clearTimeout(finalDelay);sfx();
  if(where==='story'&&i===5)music('uke');else if(where==='summary')music('end',true);else if(where!=='finish')music('');
@@ -2485,7 +2505,7 @@ function poster(){
  write('人生路漫长，从此山高路远。我都祝福你。',1695,36,'#805237');return c
 }
 function toggleSetting(k){
- data[k]=!data[k];save();sync();if(k==='sound'){music(soundNow());sfx('tap');mixBacking();renderMix()}
+ data[k]=!data[k];save();sync();if(k==='sound'){if(at==='cover')coverMusic=data.sound;music(soundNow());sfx('tap');mixBacking();renderMix()}
  if(k==='calm'){if(at==='roll'&&data.calm)rollState.pause(true);if(at==='story'){if(n===9)showPage();else film($('.film'),n,part)}if(at==='summary'&&data.calm&&finishText)finishText()}
 }
 $('#settings').onclick=settings;
@@ -2535,10 +2555,12 @@ window.addEventListener('pageshow',event=>{
   if(modal.open)modal.close();
   busy=false;firstTap=null;touch=null;$('#flip').className='';game.classList.remove('opening');
   $('#cover').inert=false;$('#cover').removeAttribute('aria-hidden');
-  backing.volume=initialMusicVolume;music('');swap('cover');renderMix()
+  coverMusic=true;backing.volume=initialMusicVolume;music('');swap('cover');renderMix()
  }
  mixBacking()
 });
+try{if(localStorage.getItem(sourceKey)==='custom')backing.loading=true}catch{}
+if(backing.loading)coverMusic=false;
 swap('cover');
 // Put the controls in place before requesting full-size artwork. The two small previews
 // stay visible if an illustrated page, the music stream or a mobile network stalls.
@@ -2565,7 +2587,6 @@ function showDetailedView(){
 }
 showDetailedView();
 window.addEventListener('online',showDetailedView);
-if(data.sound&&!navigator.connection?.saveData&&!/2g/.test(navigator.connection?.effectiveType||''))requestAnimationFrame(()=>{if(at==='cover'&&piano.paused&&data.sound&&backing.song===originalTrack&&!backing.loading){piano.preload='metadata';if(piano.networkState===3||piano.networkState===0)piano.load()}});
 const network=navigator.connection;
 if(!network||(!network.saveData&&!/2g/.test(network.effectiveType||''))){
  const warmRoom=()=>{if(at==='cover'){upgradeView($('.bedroom img'),'low');}};
@@ -2573,7 +2594,7 @@ if(!network||(!network.saveData&&!/2g/.test(network.effectiveType||''))){
  else setTimeout(warmRoom,600)
 }
 
-try{if(localStorage.getItem(sourceKey)==='custom')importBacking(null,true)}catch{}
+try{if(backing.loading)importBacking(null,true)}catch{}
 
 }</script>
 <svg width="0" height="0" style="position:absolute;pointer-events:none" aria-hidden="true"><defs>
