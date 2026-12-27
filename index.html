@@ -1733,7 +1733,7 @@ function draw(g,k,beat,t){
   }else if(k===4){audienceLight(g,98,63,37+15*sin(3*t))}
   else if(k===5){
    const {pulse,sweep}=finger19(t);
-   if(pulse>.035){g.save();g.globalAlpha=pulse*.81;trans(202,266,0);
+   if(pulse>.035){trans(202,266,0);g.globalAlpha=pulse*.81;
     for(let j=1;j<3;j++)path('M'+(7+j*5)+' -11q'+(10+4*Math.abs(sweep))+' 12 0 24',null,'#fff6c9',2);pop()}
   }else if(k===8){
    for(let j=0;j<3;j++)glow(82+j*31,80+12*cos(j),21+7*sin(t*1.5+j),'#ffe5a175')
