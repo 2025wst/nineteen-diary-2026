@@ -1740,14 +1740,16 @@ function draw(g,k,beat,t){
 }
 let raf=0;
 function film(el,k,b){
- cancelAnimationFrame(raf);let t0=performance.now(),last=-1000,clock=0,prior=t0;
+ cancelAnimationFrame(raf);let t0=performance.now(),due=t0,clock=0,prior=t0;
  const g=el.getContext('2d');g.setTransform(el.width/420,0,0,el.height/420,0,0);
  function frame(ms){
   if(!el.isConnected)return;
   if(!data.calm&&!(b===2&&clock>3640))raf=requestAnimationFrame(frame);
   if(!data.calm&&(document.hidden||modal.open)){prior=ms;return}
-  if(ms-last<(k===8&&b===0?30:40))return;
-  if(!busy||ms===t0)clock+=Math.max(0,Math.min(500,ms-prior));prior=last=ms;
+  if(ms+.6<due)return;
+  const period=1000/30;
+  due=ms-due>period?ms+period:due+period;
+  if(!busy||ms===t0)clock+=Math.max(0,Math.min(500,ms-prior));prior=ms;
   const following=k===5&&b!==2&&tuneMode==='uke'&&!tune.paused&&!tune.ended;
   draw(g,k,b,data.calm?4:following?tune.currentTime:clock/1000)
  }frame(t0)
@@ -1764,7 +1766,47 @@ const sourceKey=vKey+'.piano1.choice';
 const initialMusicVolume=90;
 const backing={song:originalTrack,active:null,volume:initialMusicVolume,id:0,notice:'',loading:false};
 const pianoVoice={node:null,gain:null,pauseTimer:0};
+let recovery=0,attempts=0,blocked=false;
+function wantsPiano(){
+ return backing.song===originalTrack&&data.sound&&backing.volume>0&&!document.hidden&&
+  (at!=='cover'||(modal.open&&$('#mixPane')))
+}
+function audioHint(){
+ if(blocked||!wantsPiano())return;
+ blocked=true;backing.notice='轻点页面，继续听钢琴曲';renderMix();notify(backing.notice)
+}
+function recoverSong(){
+ if(!wantsPiano()||recovery)return;
+ if(attempts>=2)return audioHint();
+ const pos=piano.currentTime;
+ recovery=setTimeout(()=>{
+  recovery=0;
+  if(!wantsPiano()||piano.currentTime!==pos)return;
+  attempts++;
+  if(piano.error||piano.readyState<2){
+   piano.load();
+   if(pos>0)try{piano.currentTime=pos}catch{}
+  }
+  mixBacking(.36)
+ },attempts?5400:2900)
+}
+piano.addEventListener('playing',()=>{
+ clearTimeout(recovery);recovery=attempts=0;
+ if(blocked){blocked=false;backing.notice='';renderMix()}
+});
+for(const event of ['error','stalled','waiting'])piano.addEventListener(event,recoverSong);
+window.addEventListener('online',()=>{if(wantsPiano()){attempts=0;if(piano.error)piano.load();mixBacking(.36)}});
+document.addEventListener('click',e=>{
+ if(!wantsPiano()||e.target.closest('#sound,[data-set],#mixPicker'))return;
+ if(ctx&&ctx.state!=='running')audioEngine();
+ if(blocked||piano.error||piano.paused){
+  if(piano.error){attempts=0;piano.load()}
+  mixBacking(.36)
+ }
+},true);
+
 function stopPiano(seconds){
+ clearTimeout(recovery);recovery=0;
  clearTimeout(pianoVoice.pauseTimer);
  if(piano.paused)return;
  if(seconds&&pianoVoice.gain){
@@ -1787,14 +1829,15 @@ function playPiano(speed){
    node.connect(g).connect(audio.destination);
    pianoVoice.gain=g;pianoVoice.node=node
   }
-  fadeTo(pianoVoice,target,speed??(fresh?1.3:solo?.26:.92))
+  fadeTo(pianoVoice,target,speed??(solo?.26:(fresh||!piano.currentTime)?.38:.92))
  }catch{piano.volume=target}
- if(fresh)piano.play().then(()=>{
-  if(backing.song===originalTrack&&backing.notice.startsWith('点一下声音')){backing.notice='';renderMix()}
- }).catch(e=>{
-  if(e.name==='AbortError'||backing.song!==originalTrack||!data.sound||document.hidden)return;
-  backing.notice='点一下声音按钮，再打开声音，就能继续听钢琴曲。';renderMix()
- })
+ if(fresh){
+  const failed=e=>{
+   if(e.name==='AbortError')return;
+   if(e.name==='NotAllowedError')setTimeout(audioHint,0);else setTimeout(recoverSong,0)
+  };
+  try{const started=piano.play();if(started)started.catch(failed)}catch(e){failed(e)}
+ }
 }
 function audioEngine(){
  if(!ctx)ctx=new (window.AudioContext||window.webkitAudioContext)();
@@ -2176,13 +2219,13 @@ async function turn(where,i=0,b=0,back=false,explicit=false,move='pick'){
  clearInterval(pageTimer);
  busy=true;if(modal.open)modal.close();clearTimeout(typing);clearTimeout(finalDelay);sfx();
  if(where==='story'&&i===5)music('uke');else if(where==='summary')music('end',true);else if(where!=='finish')music('');
- if(at==='cover'&&where==='room')mixBacking(1.3,true);
+ if(at==='cover'&&where==='room')mixBacking(.38,true);
  if(data.calm){try{swap(where,i,b,explicit,move)}finally{busy=false}return}
  if(at==='cover'&&where==='room'){
   const lid=$('#cover');
   try{
    swap('room');lid.hidden=false;lid.inert=true;lid.setAttribute('aria-hidden','true');game.classList.add('opening');
-   await nap(480);busy=false;await nap(320)
+   await nap(480);busy=false;const choice=firstTap;firstTap=null;if(choice?.isConnected&&at==='room')choice.click();await nap(320)
   }finally{lid.hidden=at!=='cover';lid.inert=false;lid.removeAttribute('aria-hidden');game.classList.remove('opening')}
   return
  }
@@ -2394,8 +2437,13 @@ $('#settings').onclick=settings;
 $('#collection').onclick=collection;
 $('#sound').onclick=()=>{toggleSetting('sound');notify(data.sound?'声音已开启':'已静音')};
 $('#prev').onclick=prev;$('#next').onclick=next;$('#coverHit').onclick=$('#begin').onclick=()=>turn('room');
+let firstTap=null;
 document.addEventListener('click',e=>{
- const b=e.target.closest('button');if(!b||busy)return;
+ const b=e.target.closest('button');if(!b)return;
+ if(busy){
+  if(at==='room'&&game.classList.contains('opening')&&b.matches('[data-open],[data-resume]'))firstTap=b;
+  return
+ }
  const d=b.dataset;
  if(d.set!==undefined){toggleSetting(d.set);b.setAttribute('aria-checked',data[d.set])}
  if(d.gallery)gallery();
@@ -2430,7 +2478,7 @@ window.addEventListener('pageshow',event=>{
  if(event.persisted){
   // A history restore can bring back an entire completed book without a page load.
   if(modal.open)modal.close();
-  busy=false;touch=null;$('#flip').className='';game.classList.remove('opening');
+  busy=false;firstTap=null;touch=null;$('#flip').className='';game.classList.remove('opening');
   $('#cover').inert=false;$('#cover').removeAttribute('aria-hidden');
   backing.volume=initialMusicVolume;music('');swap('cover');renderMix()
  }
