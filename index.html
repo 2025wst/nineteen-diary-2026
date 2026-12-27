@@ -615,15 +615,15 @@ html.calm .daylight{display:none}
 #stack:before,#stack:after,.print19{position:absolute;inset:0;background:#fffdf5;box-shadow:0 1px 2px #79461b47,0 5px 15px #68331624;border:1px solid #a17e422e;border-radius:3px}
 #stack:before,#stack:after{content:'';transform:rotate(-6deg);z-index:-1;background:#f4e6c9}
 #stack:after{transform:rotate(5deg);background:#fffaf0}
-.print19{margin:0;padding:3.5%;display:flex;align-items:center;flex-direction:column;transform:rotate(var(--angle));animation:layDown .39s cubic-bezier(.13,.64,.29,1) both;pointer-events:none}
+.print19{margin:0;padding:3.5%;display:flex;align-items:center;flex-direction:column;transform:rotate(-1.2deg);pointer-events:none}
 .print19 canvas{width:100%;height:auto;aspect-ratio:1;background:#f7eccc}
 .print19 figcaption{width:96%;flex:1;display:flex;align-items:center;padding-top:2%;gap:.56em;white-space:nowrap;font-size:clamp(14px,min(4.8vw,2.5svh),25px)}
 .print19 small{margin-left:auto;color:#947556;font-size:.72em;letter-spacing:.06em}
 .print19 .doodle{width:1.58em;height:1.58em;flex:none}
-#stack:has(figure):not(:empty) .print19:last-child:after{content:'';position:absolute;left:34%;top:-2%;width:33%;height:6%;background:repeating-linear-gradient(90deg,#ffffff70 0 6px,transparent 6px 12px),repeating-linear-gradient(0deg,#ffffff42 0 6px,transparent 6px 12px),#dcb369ce;transform:rotate(-4deg)}
-@keyframes layDown{from{transform:translate(var(--slide),-6%) rotate(var(--from)) scale(1.07);opacity:0}65%{opacity:1}to{transform:rotate(var(--angle))}}
+#stack .print19:after{content:'';position:absolute;left:34%;top:-2%;width:33%;height:6%;background:repeating-linear-gradient(90deg,#ffffff70 0 6px,transparent 6px 12px),repeating-linear-gradient(0deg,#ffffff42 0 6px,transparent 6px 12px),#dcb369ce;transform:rotate(-4deg)}
+
 #strip19{width:min(95vw,510px);display:flex;align-items:center;justify-content:center;gap:1px;padding:5px 3px;border-radius:5px;background:#fff7de88;box-shadow:0 2px 6px #8962341c;margin-top:4px}
-#strip19 button{flex:1;min-width:0;padding:2px;aspect-ratio:1;border:2px solid transparent;border-radius:4px;opacity:.66;transition:transform .2s,opacity .2s}
+#strip19 button{flex:1;min-width:0;padding:2px;aspect-ratio:1;border:2px solid transparent;border-radius:4px;opacity:.66;transition:transform .08s,opacity .08s}
 #strip19 canvas{width:100%;display:block;border-radius:1px}
 #strip19 [aria-current=true]{border-color:#667d42;opacity:1;transform:translateY(-4px) rotate(-3deg);background:white}
 #rollnav{display:flex;align-items:center;gap:15px;font-size:16px}
@@ -631,7 +631,7 @@ html.calm .daylight{display:none}
 #hold:before{content:'';height:12px;width:3px;border-inline:3px solid currentColor}
 #hold[aria-pressed=true]:before{width:0;height:0;border-block:6px solid transparent;border-right:none;border-left:9px solid}
 #roll .waitArt{position:absolute;inset:0;display:grid;place-items:center;text-align:center}
-#roll.paused .print19{animation-play-state:paused}
+
 #finish .closing{flex-wrap:wrap;justify-content:center;padding-inline:6px;max-width:100%}
 @media(max-width:385px){#finish .closing{gap:6px}#finish .closing button{font-size:14px;padding:6px 10px}}
 @media(orientation:landscape) and (max-height:620px){
@@ -641,7 +641,7 @@ html.calm .daylight{display:none}
  #rollnav{gap:8px;font-size:14px}#rollnav button{padding:5px 10px;min-height:36px}
  .print19 figcaption{font-size:min(2.4vw,4.2svh)}
 }
-#stack .print19:not(:last-child) figcaption{visibility:hidden}
+
 
 </style>
 <!-- Embedded type subset. Files: *
@@ -2029,11 +2029,11 @@ $('#autopage').onclick=()=>{
  if(playing)pauseReading();
  else{playing=true;scheduleReading()}
 };
-// Keep only the two most recent prints. Background tabs and open dialogs don't consume a frame.
+// One fixed print, nine direct cuts. Count only time visible to the reader.
 let rollState=null;
 function rollStart(revisit){
  const box=$('#roll'),stack=$('#stack'),holder=$('#strip19'),hold=$('#hold'),exit=$('#skip19');
- const mine=session,beats=[1360,1050,1130,1270,1180,1140,1340,1790,1540];
+ const mine=session,beats=[600,490,460,440,390,390,460,590,830];
  const state=rollState={index:0,paused:data.calm,again:!!revisit};
  let ctx19,elapsed=0,base=performance.now(),painted=-1,waiting=0;
  const ready=k=>!!tile(pages[k].img);
@@ -2057,12 +2057,15 @@ function rollStart(revisit){
   if(!ready(index)){
    stack.innerHTML='<div class="waitArt">正在翻找相片…</div>';return
   }
-  const node=document.createElement('figure'),cv=document.createElement('canvas');
-  node.className='print19';node.style.cssText='--angle:'+[-2,2,-1.2,1.5,-2,1.1,-1.6,1.5,-1.2][index]+'deg;--slide:'+(index%2?15:-15)+'%;--from:'+(index%2?7:-8)+'deg';
-  node.innerHTML='<figcaption>'+item(index)+labels[index]+'<small>0'+(index+1)+' / 09</small></figcaption>';
-  cv.width=cv.height=552;cv.setAttribute('aria-label',pages[index].name);node.prepend(cv);
+  let cv=stack.querySelector('canvas');
+  if(!cv){
+   const node=document.createElement('figure');node.className='print19';
+   cv=document.createElement('canvas');cv.width=cv.height=552;
+   node.append(cv,document.createElement('figcaption'));stack.replaceChildren(node)
+  }
+  cv.setAttribute('aria-label',pages[index].name);
   ctx19=cv.getContext('2d');ctx19.setTransform(552/420,0,0,552/420,0,0);drawPhoto();
-  while(stack.children.length>1||stack.firstElementChild?.classList.contains('waitArt'))stack.firstElementChild.remove();stack.appendChild(node)
+  cv.nextElementSibling.innerHTML=item(index)+labels[index]+'<small>0'+(index+1)+' / 09</small>'
  }
  state.pause=pause;
  state.go=step=>{
@@ -2099,11 +2102,13 @@ function rollStart(revisit){
     elapsed+=dt;
     if(elapsed>=beats[state.index]){
      if(state.index===8)return leave();
-     display(state.index+1)
+     const overrun=elapsed-beats[state.index];
+     display(state.index+1);
+     elapsed=Math.min(45,overrun)
     }
    }
   }
-  timer=setTimeout(tick,state.paused?160:48)
+  timer=setTimeout(tick,state.paused?85:Math.min(48,Math.max(5,beats[state.index]-elapsed)))
  }
  function step(){
   if(mine!==session||at!=='roll')return;
