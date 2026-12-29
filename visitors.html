@@ -1,0 +1,60 @@
+<!doctype html><html lang=zh-CN><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=robots content="noindex,nofollow"><title>来过这里的人 · 十九岁</title>
+<style>
+*{box-sizing:border-box}body{background:linear-gradient(#a7845010 1px,transparent 1px),linear-gradient(90deg,#a7845010 1px,transparent 1px),#f7f1e2;background-size:26px 26px;color:#4d3726;margin:0;font:15px/1.65 system-ui}main{max-width:920px;margin:auto;padding:6vh 5vw 70px}header,.row,.flex{display:flex;gap:10px;align-items:center;flex-wrap:wrap}header,.row{justify-content:space-between}small,label,p{color:#77634b}h1,h2,b{font-family:serif;margin:0}h1{font-size:clamp(28px,5vw,38px);letter-spacing:2px}h2{font-size:21px}section{background:#fffcf3;border:1px solid #dcccaf;padding:20px;border-radius:15px;box-shadow:0 4px 0 #73583410;margin:18px 0}button,input{border-radius:10px;font:inherit;padding:10px 14px;border:1px solid #dac8ae;color:inherit;background:#fff}button{cursor:pointer;color:white;background:#526445;border:0}button.light{background:#f2ebda;color:#664b36}input{min-width:0;flex:1}#login{margin:10vh auto 0;max-width:440px}#login input{display:block;width:100%;margin:16px 0}#metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}#metrics div{background:#f4eddb;padding:12px;border-radius:10px}b{font-size:24px;display:block;color:#445739}p{font-size:13px;margin:9px 0 15px}#trend{display:flex;text-align:center;gap:6px;align-items:end;margin:24px 0 4px;font-size:13px}#trend div{flex:1}i{display:block;margin:4px auto;width:65%;border-radius:6px 6px 0 0;background:#aabd8b}#trend div:last-child i{background:#c27048}article{border-top:1px dashed #c7ae8b;padding:16px 0 4px;margin-top:14px;overflow-wrap:anywhere}article button{font-size:14px;padding:7px 10px}summary{cursor:pointer;margin:10px 0;color:#556643}#notice{color:#993e29}#link{width:100%;margin-top:12px}#chap{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;font-size:14px}#chap span{border-left:3px solid #daa763;padding-left:7px}#tools{margin-top:12px}#logo{color:#a05937;font: bold 13px serif;letter-spacing:3px}#login button{width:100%}@media(max-width:540px){#metrics{grid-template-columns:1fr 1fr}#chap{grid-template-columns:1fr 1fr}section{padding:14px}main{padding-top:30px}b{font-size:21px}}
+</style>
+<main><div id=logo>十九岁　/　2026</div><header><h1>来过这里的人</h1><div id=tools hidden><button id=refresh>刷新</button> <button id=out class=light>退出</button></div></header>
+<form id=login><section><h2>私人访客簿</h2><label>输入部署时设置的管理密钥<input type=password id=key autocomplete=off required></label><button>打开访客簿</button></section></form>
+<div role=status id=notice></div>
+<div id=board hidden>
+<section><h2>阅读概览</h2><p id=clock></p><div id=metrics></div><p>只统计同意的访问，人数按浏览器编号估算。在线指近 45 秒有前台信号，读完指九幕各三页均已打开。</p>
+<h2>近七天来访人数</h2><div id=trend></div></section>
+<section><h2>各幕读完次数</h2><p>一次访问内重复阅读同一幕只计一次。</p><div id=chap></div></section>
+<section><h2>专属邀请</h2><p>备注仅自己可见。链接可能被转发，署名由访客自填，无法验证身份。普通链接只展示总体数据。</p>
+<form class=flex id=make><input id=note maxlength=32 placeholder="私人备注，如「给老朋友」" required><button>生成链接</button></form>
+<input id=link readonly hidden aria-label="专属链接">
+<div id=list></div><p>展示近 30 天内最近 100 条邀请访问。最后活动时间仅用于估计离开时间。删除邀请会停用链接标记并移除对应统计。</p></section></div></main>
+<script type=module>
+const $=s=>document.getElementById(s),fmt=t=>new Date(t*1000).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}),dur=t=>Math.floor(t/60)+'分'+t%60+'秒'
+let key='',timer,loading=false
+function add(p,t,v){let x=document.createElement(t);x.textContent=v;p.append(x);return x}
+async function api(op,extra={}){
+const r=await fetch('/api/visits',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify({op,...extra})})
+const d=await r.json().catch(()=>({error:'统计接口未部署'}))
+if(!r.ok||d.error)throw Error(d.error||'后台不可用')
+return d
+}
+async function share(code){
+ const x=$('link');x.hidden=false;x.value=location.origin+'/#invite='+code
+ try{await navigator.clipboard.writeText(x.value);$('notice').textContent='专属链接已复制'}catch{x.focus();x.select();$('notice').textContent='请复制已选中的链接'}
+}
+async function render(){
+ if(loading||!key)return
+ loading=true
+ try{
+ const d=await api('stats'),m=d.summary
+ if(!key)return
+ $('notice').textContent='';$('tools').hidden=$('board').hidden=false;$('login').hidden=true
+ $('clock').textContent='近 30 天 · 北京时间 '+fmt(Date.now()/1000)+' 更新'
+ const el=$('metrics');el.replaceChildren()
+ for(const [name,v] of [['今日访客',m.today],['累计访客',m.uv],['当前在线',m.online],['打开次数',m.pv],['平均前台停留',dur(m.avg||0)],['九幕读完率',(m.rate||0)+'%']])add(add(el,'div',name),'b',v)
+ const t=$('trend');t.replaceChildren()
+ for(let j=d.day-6;j<=d.day;j++){let n=d.trend.find(a=>a.d===j)?.n||0,x=add(t,'div',n);add(x,'i','').style.height=3+78*n/Math.max(1,...d.trend.map(a=>a.n))+'px';let day=new Date(j*864e5);add(x,'small',j===d.day?'今天':day.getUTCMonth()+1+'/'+day.getUTCDate())}
+ $('chap').replaceChildren();'草莓 旅行 长寿花 晚霞 演唱会 尤克里里 两把伞 操场 漂亮饭'.split(' ').forEach((x,i)=>add($('chap'),'span',x+' · '+d.chapters['c'+i]))
+ const l=$('list'),opened=[...l.querySelectorAll('details[open]')].map(x=>x.dataset.id);l.replaceChildren()
+ if(!d.links.length)add(l,'p','还没有发出邀请。')
+ for(let a of d.links){
+ let row=add(l,'article',''),head=add(row,'div','');head.className='row';add(head,'strong',a.label)
+ let buttons=add(head,'div','');buttons.className='flex';add(buttons,'button','复制链接').onclick=()=>share(a.code)
+ let del=add(buttons,'button','删除');del.className='light';del.onclick=async()=>{if(confirm('停用这条邀请并永久删除它的访问记录？'))try{await api('stop',{code:a.code});$('link').hidden=true;await render()}catch(e){$('notice').textContent=e.message}}
+ add(row,'div',a.pv+' 次打开 · '+a.uv+' 个浏览器 · 合计 '+dur(a.seconds))
+ let logs=d.details.filter(x=>x.code===a.code)
+ if(logs.length){let box=add(row,'details','');box.dataset.id=a.code;box.open=opened.includes(a.code);add(box,'summary','查看来访记录')
+ for(let v of logs){let p=add(box,'p',(v.alias?'自愿署名「'+v.alias+'」':'匿名')+' · '+dur(v.seconds));add(p,'div','进入 '+fmt(v.started));add(p,'div',v.online?'当前在线':'最后活动 '+fmt(v.seen))}}
+ }
+ }catch(e){$('notice').textContent=e.message}finally{loading=false}
+}
+$('login').onsubmit=async e=>{e.preventDefault();key=$('key').value.trim();$('key').value='';await render();clearInterval(timer);if(!$('board').hidden)timer=setInterval(()=>{if(!document.hidden)render()},30000)}
+$('out').onclick=()=>{key='';location.reload()}
+$('refresh').onclick=render
+$('make').onsubmit=async e=>{e.preventDefault();try{let a=await api('new',{label:$('note').value});$('note').value='';await render();await share(a.code)}catch(e){$('notice').textContent=e.message}}
+</script></html>
